@@ -263,7 +263,6 @@ impl Stream for Consumer {
         if self.pending_tasks.load(Ordering::SeqCst) >= self.prefetch_count.load(Ordering::SeqCst)
             && self.prefetch_count.load(Ordering::SeqCst) > 0
         {
-            debug!("Pending tasks limit reached");
             return Poll::Pending;
         }
         let mut polled_pop = if self.polled_pop.is_none() {
