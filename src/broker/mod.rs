@@ -26,6 +26,16 @@ use std::any::Any;
 /// The type representing a successful delivery.
 #[async_trait]
 pub trait Delivery: TryDeserializeMessage + Send + Sync + std::fmt::Debug {
+    /// Brokers with delivery-owned prefetch capacity can lend it during the ETA wait.
+    /// Return false if shutdown returned the message to its queue.
+    async fn wait_for_eta(
+        &self,
+        wait: futures::future::BoxFuture<'_, ()>,
+    ) -> Result<bool, BrokerError> {
+        wait.await;
+        Ok(true)
+    }
+
     async fn resend(
         &self,
         broker: &dyn Broker,
@@ -39,9 +49,14 @@ pub trait Delivery: TryDeserializeMessage + Send + Sync + std::fmt::Debug {
 pub trait DeliveryError: std::fmt::Display + Send + Sync {}
 
 /// The stream type that the [`Celery`](crate::Celery) app will consume deliveries from.
+#[async_trait(?Send)]
 pub trait DeliveryStream:
     Stream<Item = Result<Box<dyn Delivery>, Box<dyn DeliveryError>>> + Unpin
 {
+    /// Finish any reservation already issued before consumer cancellation.
+    async fn drain_pending(&mut self) -> Result<(), BrokerError> {
+        Ok(())
+    }
 }
 
 /// A message [`Broker`] is used as the transport for producing or consuming tasks.
@@ -67,6 +82,9 @@ pub trait Broker: Send + Sync {
 
     /// Cancel the consumer with the given `consumer_tag`.
     async fn cancel(&self, consumer_tag: &str) -> Result<(), BrokerError>;
+
+    /// Wait for broker-specific shutdown work, including delayed deliveries.
+    async fn drain(&self) {}
 
     /// Acknowledge a [`Delivery`](trait.Broker.html#associatedtype.Delivery) for deletion.
     async fn ack(&self, delivery: &dyn Delivery) -> Result<(), BrokerError>;

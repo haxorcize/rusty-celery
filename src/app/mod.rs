@@ -413,7 +413,9 @@ impl Celery {
             };
 
             // Then wait for the task to be ready.
-            tracer.wait().await;
+            if !delivery.wait_for_eta(tracer.wait()).await? {
+                return Ok(());
+            }
         }
 
         // If acks_late is false, we acknowledge the message before tracing it.
@@ -626,6 +628,22 @@ impl Celery {
             self.broker.cancel(&consumer_tag).await?;
         }
 
+        // An issued Redis command can already have popped a message, even
+        // though select! chose shutdown before the consumer polled its reply.
+        let pending = stream_map
+            .values_mut()
+            .map(|consumer| consumer.drain_pending());
+        select! {
+            results = futures::future::join_all(pending) => {
+                for result in results {
+                    if let Err(err) = result {
+                        error!("Failed to drain pending delivery during shutdown: {}", err);
+                    }
+                }
+            }
+            _ = ender.wait() => return Err(CeleryError::ForcedShutdown),
+        }
+        drop(stream_map);
         if pending_tasks > 0 {
             // Warm shutdown loop. When there are still pending tasks we wait for them
             // to finish. We get updates about pending tasks through the `task_event_rx` channel.
@@ -655,6 +673,12 @@ impl Celery {
             }
         }
 
+        // A tracer finishes before late ACK, and delayed tasks haven't started
+        // tracing yet. Let the broker finish both before dropping the runtime.
+        select! {
+            _ = self.broker.drain() => {},
+            _ = ender.wait() => return Err(CeleryError::ForcedShutdown),
+        }
         info!("No more pending tasks. See ya!");
 
         Ok(())
