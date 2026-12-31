@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Redis now tracks each delivery independently, renews its lease while held,
+  and deletes it on acknowledgment. Abandoned records expire after seven days
+  by default. Set `CELERY_PROCESSING_TTL_SECONDS` to a positive integer to
+  override the lease duration. Existing processing hashes are left untouched.
+- Share prefetch capacity across Redis queues and restore unclaimed deliveries
+  during warm shutdown. Redis delivery commands use the broker connection
+  timeout during shutdown.
+
 ## [v0.5.5](https://github.com/rusty-celery/rusty-celery/releases/tag/v0.5.5) - 2023-09-25
 
 ### Fixed
