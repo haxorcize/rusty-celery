@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- Require Tokio 1.38 or newer for the Redis shutdown channel and compatibility
+  with current `tokio-stream` releases.
+
 ### Fixed
 
 - Redis now tracks each delivery independently, renews its lease while held,
